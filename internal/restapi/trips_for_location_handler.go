@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/OneBusAway/go-gtfs"
@@ -603,6 +604,16 @@ func (api *RestAPI) tripSpansForBlocksServingStops(
 	for i, blockID := range blockIDs {
 		blockIDStrings[i] = nulls.StringOrEmpty(blockID)
 	}
+
+	// The DISTINCT in GetBlockIDsForStops applies per batch, so a block that
+	// serves stops in two stop batches arrives once per batch. Those copies
+	// can land in different batches below, which splits one block's spans
+	// across two chunks of the concatenated result. selectBlockAnchors groups
+	// by consecutive block ID, so a block split that way is tested against the
+	// window on partial spans and can be dropped. Sorting also keeps the block
+	// ordering GetTripSpansForBlocks documents true across batches.
+	slices.Sort(blockIDStrings)
+	blockIDStrings = slices.Compact(blockIDStrings)
 
 	return utils.QueryInBatchesReserving(ctx, blockIDStrings, len(day.serviceIDs),
 		func(ctx context.Context, batch []string) ([]gtfsdb.GetTripSpansForBlocksRow, error) {
